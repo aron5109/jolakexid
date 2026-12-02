@@ -9,7 +9,8 @@ import { useCookieMachine } from './hooks/useCookieMachine';
 import { useReducedMotion } from './hooks/useReducedMotion';
 import { copyText, formatFortuneForCopy } from './lib/clipboard';
 import { FULL_MOTION_DURATIONS, REDUCED_MOTION_DURATIONS, type CookieState } from './lib/cookieMachine';
-import { drawFortune } from './lib/fortunePicker';
+import { DAILY_LIMIT, GREED_MESSAGE, dayKey, hasCookiesLeft, readDailyCount, writeDailyCount } from './lib/dailyLimit';
+import { drawFortune, safeLocalStorage } from './lib/fortunePicker';
 import { playCrack, playShimmer, unlockAudio } from './lib/sound';
 
 const COPIED_RESET_MS = 2200;
@@ -29,6 +30,10 @@ export default function App() {
   const copyTimer = useRef<number | undefined>(undefined);
   // Bumped on every reset so a slow clipboard write can't report on the next cookie.
   const copyGeneration = useRef(0);
+
+  const [greedy, setGreedy] = useState(false);
+  // Cookies broken today; mirrored in localStorage so a reload doesn't refill the bowl.
+  const dailyRef = useRef<{ day: string; count: number }>({ day: '', count: 0 });
 
   const cookieRef = useRef<HTMLButtonElement>(null);
   const anotherRef = useRef<HTMLButtonElement>(null);
@@ -67,6 +72,23 @@ export default function App() {
     drawFortune: draw,
     onPhaseChange,
   });
+
+  // At most DAILY_LIMIT cookies per day; after that the bowl politely says no.
+  const handleBreak = useCallback(() => {
+    if (state.phase !== 'idle') return;
+    const today = dayKey();
+    const store = safeLocalStorage();
+    const inMemory = dailyRef.current.day === today ? dailyRef.current.count : 0;
+    const used = Math.max(inMemory, readDailyCount(store, today));
+    if (!hasCookiesLeft(used, DAILY_LIMIT)) {
+      setGreedy(true);
+      return;
+    }
+    if (!breakCookie()) return;
+    dailyRef.current = { day: today, count: used + 1 };
+    writeDailyCount(store, today, used + 1);
+    setGreedy(false);
+  }, [breakCookie, state.phase]);
 
   // Keep keyboard focus somewhere sensible as controls appear and disappear.
   useEffect(() => {
@@ -122,16 +144,22 @@ export default function App() {
 
         <p className="intro">Hvaða jólaboðskap geymir kexið þitt?</p>
 
-        <FortuneReveal state={state} onBreak={breakCookie} cookieRef={cookieRef} />
+        <FortuneReveal state={state} onBreak={handleBreak} cookieRef={cookieRef} />
 
         <ActionButtons
           phase={state.phase}
           copyStatus={copyStatus}
-          onBreak={breakCookie}
+          onBreak={handleBreak}
           onAnother={reset}
           onCopy={handleCopy}
           anotherRef={anotherRef}
         />
+
+        {greedy && state.phase === 'idle' && (
+          <p className="limit-notice" role="alert">
+            {GREED_MESSAGE}
+          </p>
+        )}
 
         <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
           {announcement}

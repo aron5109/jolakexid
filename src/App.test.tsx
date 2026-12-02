@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { FORTUNES } from './data/fortunes';
+import { DAILY_STORAGE_KEY, GREED_MESSAGE, dayKey } from './lib/dailyLimit';
 import { advance } from './test/timers';
 
 const TEXTS = new Set(FORTUNES.map((f) => f.text));
@@ -141,5 +142,46 @@ describe('App', () => {
     } finally {
       window.matchMedia = original;
     }
+  });
+
+  describe('daily limit', () => {
+    function breakAndOpenAnother() {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Brjóttu jólakexið' })[1]);
+      advance(1500);
+      fireEvent.click(screen.getByRole('button', { name: /Fá annað kex/ }));
+      advance(600);
+    }
+
+    it('serves three cookies, then asks the visitor not to be greedy', () => {
+      render(<App />);
+      breakAndOpenAnother();
+      breakAndOpenAnother();
+      breakAndOpenAnother();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Brjóttu jólakexið' })[0]);
+      advance(1500);
+      expect(screen.getByRole('alert')).toHaveTextContent(GREED_MESSAGE);
+      expect(screen.queryByText('Jólaboðskapurinn þinn')).not.toBeInTheDocument();
+    });
+
+    it('remembers the count across reloads on the same day', () => {
+      window.localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ day: dayKey(), count: 3 }));
+      render(<App />);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Brjóttu jólakexið' })[1]);
+      advance(1500);
+      expect(screen.getByRole('alert')).toHaveTextContent(GREED_MESSAGE);
+      expect(document.getElementById('fortune-text')).toBeNull();
+    });
+
+    it('refills the bowl the next day', () => {
+      window.localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ day: '2000-01-01', count: 3 }));
+      render(<App />);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Brjóttu jólakexið' })[1]);
+      advance(1500);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(TEXTS.has(revealedText())).toBe(true);
+      expect(JSON.parse(window.localStorage.getItem(DAILY_STORAGE_KEY) ?? '{}')).toEqual({ day: dayKey(), count: 1 });
+    });
   });
 });
