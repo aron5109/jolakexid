@@ -50,6 +50,10 @@ The suite covers:
 - **State machine**: every allowed transition, invalid events ignored, timers cleaned up on unmount.
 - **The app end to end**: breaking via the button and the cookie itself, revealing, opening again and again, copying (success and failure), the sound toggle, keyboard focus and reduced motion.
 
+## Daily limit
+
+Each browser gets **3 cookies per calendar day** (`DAILY_LIMIT` in `src/lib/dailyLimit.ts`). The count lives in `localStorage` under `jolakexid:dagskammtur` and resets at local midnight. A fourth attempt leaves the cookie whole and shows: *„Hey, enga græðgi! Það þarf að vera nóg fyrir alla. Reyndu aftur á morgun.“* If storage is blocked, the limit still applies for the current visit.
+
 ## Adding or editing fortunes
 
 All fortunes live in **`src/data/fortunes.ts`**, grouped into four categories:
